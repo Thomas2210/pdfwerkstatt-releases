@@ -1,0 +1,34 @@
+name: Windows-Dateien zum Release-Entwurf übertragen
+'on':
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  transfer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      INSTALLER: PDFWerkstatt_1.0_Windows_x64_Setup.exe
+      SOURCES: Lehrerkoffer_Windows_OpenSource_Quellcodes.zip
+      RELEASE_TITLE: PDFWerkstatt 1.0 für Windows
+    steps:
+      - name: Geprüftes Archiv abrufen
+        env:
+          ARCHIVE_URL: ${{ secrets.WINDOWS_ARTIFACT_TRANSFER }}
+        run: |
+          set -euo pipefail
+          test -n "$ARCHIVE_URL"
+          curl --silent --show-error --fail --location --output release.zip "$ARCHIVE_URL"
+          printf '%s  release.zip\n' 'e50c71dcd91ec82b7a64515f2d47df5d2ddf3e81687021f5e7ef1a026e565f8a' | sha256sum --check
+          unzip -q release.zip "$INSTALLER" "$SOURCES" SHA256.txt
+          grep -F -e "  $INSTALLER" -e "  $SOURCES" SHA256.txt | sha256sum --check --strict
+      - name: Installer und Bibliotheksquellen zum privaten Entwurf hinzufügen
+        run: |
+          set -euo pipefail
+          upload_url=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[] | select(.draft and .name == env.RELEASE_TITLE) | .upload_url')
+          test -n "$upload_url"
+          upload_url=${upload_url%%\{*}
+          for asset in "$INSTALLER" "$SOURCES"; do
+            gh api --method POST -H 'Content-Type: application/octet-stream' --input "$asset" "$upload_url?name=$asset" --jq '{name,size,digest}'
+          done
